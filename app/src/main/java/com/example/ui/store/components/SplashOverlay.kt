@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,7 +107,14 @@ fun SplashOverlay(
                     modifier = Modifier
                         .size(116.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .background(HiralyObsidian),
+                        .background(Color.Black)
+                        .border(
+                            width = 2.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(HiralyViolet, HiralyMagentaBright)
+                            ),
+                            shape = RoundedCornerShape(28.dp),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(

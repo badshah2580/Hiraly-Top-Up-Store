@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Message
 import android.util.Log
 import android.view.MotionEvent
@@ -118,13 +119,14 @@ private const val HIRALY_CLEAN_APP_JS = """
       '  -webkit-mask-image: none !important;' +
       '  mask-image: none !important;' +
       '}' +
-      '.hero__glow i {' +
+      /* Hide .hero__glow completely (stops unblurred banner text bleeding behind hero card & removes extra full-width layer) */
+      '.hero__glow, .hero__glow i, .hero__glow i.on {' +
+      '  display: none !important;' +
+      '  opacity: 0 !important;' +
       '  filter: none !important;' +
       '  -webkit-filter: none !important;' +
       '  will-change: auto !important;' +
-      '  opacity: 0 !important;' +
       '}' +
-      '.hero__glow i.on { opacity: 0.14 !important; }' +
       '.hero { isolation: auto !important; }' +
 
       /* Pause background scroll/animations while any modal/sheet is open */
@@ -455,8 +457,10 @@ private const val HIRALY_CLEAN_APP_JS = """
     window.__hiralyMenuInit = true;
     var navPlaceholder = null;
     var movedNav = null;
+    var isNavOpen = false;
 
     function restoreNav(nav) {
+      isNavOpen = false;
       if (!nav) return;
       nav.classList.remove('hiraly-dropnav-open');
       nav.style.removeProperty('position');
@@ -519,6 +523,7 @@ private const val HIRALY_CLEAN_APP_JS = """
       }
 
       if (isOpen && btnVisible) {
+        isNavOpen = true;
         nav.removeAttribute('hidden');
         nav.classList.add('is-open');
         nav.classList.add('hiraly-dropnav-open');
@@ -579,10 +584,8 @@ private const val HIRALY_CLEAN_APP_JS = """
     }, false);
 
     window.addEventListener('scroll', function() {
-      var nav = movedNav || document.getElementById('dropnav');
-      if (nav && nav.classList.contains('hiraly-dropnav-open')) {
-        positionNav(nav);
-      }
+      if (!isNavOpen || !movedNav) return;
+      positionNav(movedNav);
     }, { passive: true });
 
     window.addEventListener('resize', syncDropnav, { passive: true });
@@ -704,9 +707,20 @@ fun configureStoreWebView(
     onFileChooserRequested: (ValueCallback<Array<Uri>>, Array<String>) -> Unit,
 ) {
     webView.setBackgroundColor(HIRALY_OBSIDIAN_INT)
-    // Unified single-pass software rendering avoids Android WebView GPU compositor slicing on fixed overlays inside Compose AndroidView.
-    // The topup-store theme uses no <video>, <canvas>, or WebGL.
-    webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+    val isEmulator = Build.HARDWARE.contains("ranchu", ignoreCase = true) ||
+        Build.HARDWARE.contains("goldfish", ignoreCase = true) ||
+        Build.FINGERPRINT.startsWith("generic", ignoreCase = true) ||
+        Build.FINGERPRINT.contains("emu", ignoreCase = true) ||
+        Build.MODEL.contains("sdk_gphone", ignoreCase = true) ||
+        Build.MODEL.contains("Emulator", ignoreCase = true) ||
+        Build.PRODUCT.contains("sdk_gphone", ignoreCase = true)
+    if (isEmulator) {
+        // Software rendering prevents SwiftShader compositor slicing on fixed overlays inside emulator previews.
+        webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+    } else {
+        // Real phones use full GPU hardware acceleration for smooth 60/120fps scrolling.
+        webView.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
     webView.isVerticalScrollBarEnabled = false
     webView.isHorizontalScrollBarEnabled = false
     webView.overScrollMode = View.OVER_SCROLL_NEVER
