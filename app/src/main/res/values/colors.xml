@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy_surface">#FF0A0217</color>
+    <color name="obsidian_elevated">#FF14072A</color>
+    <color name="neon_magenta">#FFD946EF</color>
+    <color name="electric_violet">#FF9333EA</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

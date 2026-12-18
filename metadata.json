@@ -1,0 +1,6 @@
+{
+  "name": "Hiraly",
+  "description": "Official Hiraly native mobile app for instant recharge and top-up services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
