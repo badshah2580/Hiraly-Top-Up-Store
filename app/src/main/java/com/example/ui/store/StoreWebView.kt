@@ -29,13 +29,17 @@ private const val HIRALY_OBSIDIAN_INT = 0xFF0A0217.toInt()
 private const val TAG = "HiralyWeb"
 
 /**
- * Tailored native-app polish matching the site's exact JS/CSS:
- * - Suppresses the site's PWA install banner (.install) via sessionStorage('ia'), CSS, and standalone flags.
- * - Sets topupNativeScroll = true so touch scrolling stays strictly native.
- * - Disables background contain/will-change/translateZ compositor hints and pauses infinite animations
- *   while overlays are open to fix the Android WebView horizontal clipping/layer-order bug seen on
- *   #dropnav, .sp, .lgn, and .sheet.
- * - Promotes .site-header, #dropnav.is-open, .sp, .lgn, and .sheet onto clean isolated GPU layers.
+ * Tailored native-app polish matched directly to the full topup-store theme source:
+ * - Suppresses both PWA prompts from inc/pwa.php & assets/js/main.js (#pwa-install and .install)
+ *   via sessionStorage('ia'), CSS, beforeinstallprompt block, and standalone flags.
+ * - Sets topupNativeScroll = true (matching inc/extras.php) so touch scrolling stays native.
+ * - Hides the web progress bar (.tp-bar) since the native Compose loader already handles it.
+ * - Neutralizes body::before / .hero__glow contain, will-change, translateZ, and heavy blur layers,
+ *   and pauses infinite animations & .pills scrolling while any overlay is open, eliminating the
+ *   Android WebView horizontal slicing / GPU layer-order artifacts.
+ * - Fixes mobile (#dropnav.is-open) inside @media (max-width: 899px) without affecting desktop nav.
+ * - Flattens all theme popups/dialogs (.sp, .lgn, .sheet, .dlg, .tp-dlg) using non-flex, non-3D,
+ *   blur-free layers with a single scroll container so popups can never collapse or slice.
  */
 private const val HIRALY_CLEAN_APP_JS = """
 (function() {
@@ -90,8 +94,8 @@ private const val HIRALY_CLEAN_APP_JS = """
       '* { -webkit-tap-highlight-color: transparent; }' +
       '::-webkit-scrollbar { display: none; width: 0; height: 0; }' +
 
-      /* Permanently hide PWA install banner (.install) inside the native app */
-      '.install, .superpwa-sticky-banner, #superpwa-sticky-banner,' +
+      /* Hide PWA install button (#pwa-install from inc/pwa.php) & banner (.install from main.js/pwa.php) */
+      '#pwa-install, .install, .superpwa-sticky-banner, #superpwa-sticky-banner,' +
       '.pwaforwp-sticky-banner, #pwaforwp-add-to-home-click,' +
       '.pwa-install-banner, #pwa-install-banner,' +
       '.install-app-banner, #install-app-banner,' +
@@ -99,165 +103,532 @@ private const val HIRALY_CLEAN_APP_JS = """
       '  display: none !important;' +
       '  visibility: hidden !important;' +
       '  pointer-events: none !important;' +
+      '  opacity: 0 !important;' +
       '}' +
 
-      /* Prevent background GPU-layer conflicts that clip fixed/absolute overlays on Android WebView */
+      /* Avoid duplicate loading bar (native Compose top loader is already rendered) */
+      '.tp-bar { display: none !important; }' +
+
+      /* Neutralize background compositor layers (main.css: body::before, .hero__glow, .hero) that clip overlays in WebView */
       'body::before, .hero__glow {' +
       '  transform: none !important;' +
       '  -webkit-transform: none !important;' +
       '  will-change: auto !important;' +
       '  contain: none !important;' +
+      '  -webkit-mask-image: none !important;' +
+      '  mask-image: none !important;' +
       '}' +
+      '.hero__glow i {' +
+      '  filter: none !important;' +
+      '  -webkit-filter: none !important;' +
+      '  will-change: auto !important;' +
+      '  opacity: 0 !important;' +
+      '}' +
+      '.hero__glow i.on { opacity: 0.14 !important; }' +
       '.hero { isolation: auto !important; }' +
+
+      /* Pause background scroll/animations while any modal/sheet is open */
       'html.sp-lock .pills, body.no-scroll .pills {' +
       '  overflow: hidden !important;' +
+      '  pointer-events: none !important;' +
       '}' +
-      'html.sp-lock .slider, html.sp-lock .announce__track, html.sp-lock .arrows .js-clear,' +
-      'body.no-scroll .slider, body.no-scroll .announce__track, body.no-scroll .arrows .js-clear {' +
+      'html.sp-lock .slider, html.sp-lock .announce__track, html.sp-lock .arrows .js-clear, html.sp-lock .peek.is-peek .more,' +
+      'body.no-scroll .slider, body.no-scroll .announce__track, body.no-scroll .arrows .js-clear, body.no-scroll .peek.is-peek .more {' +
       '  animation-play-state: paused !important;' +
       '}' +
 
-      /* Dropdown menu (#dropnav.is-open): isolated GPU layer, no negative clip-path or slow transition */
+      /* Header & root container: zero filter/backdrop/contain/transform so nothing traps or clips overlays */
+      '#topup-root {' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  filter: none !important;' +
+      '  contain: none !important;' +
+      '}' +
       '.site-header {' +
       '  position: sticky !important;' +
       '  top: 0 !important;' +
-      '  z-index: 9000 !important;' +
+      '  z-index: 12000 !important;' +
       '  overflow: visible !important;' +
-      '  isolation: isolate !important;' +
-      '  transform: translate3d(0, 0, 0) !important;' +
-      '  -webkit-transform: translate3d(0, 0, 0) !important;' +
-      '}' +
-      '.dropnav {' +
-      '  clip-path: none !important;' +
-      '  -webkit-clip-path: none !important;' +
+      '  isolation: auto !important;' +
       '  transition: none !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  filter: none !important;' +
+      '  -webkit-backdrop-filter: none !important;' +
+      '  backdrop-filter: none !important;' +
+      '  contain: none !important;' +
+      '  will-change: auto !important;' +
       '}' +
-      '.dropnav:not(.is-open) {' +
-      '  display: none !important;' +
-      '  visibility: hidden !important;' +
-      '  pointer-events: none !important;' +
+
+      /* Mobile dropdown menu (#dropnav): scoped to <900px for closed state; active class bypasses @media quirks */
+      '@media (max-width: 899px) {' +
+      '  #dropnav:not(.is-open):not(.hiraly-dropnav-open), .dropnav:not(.is-open):not(.hiraly-dropnav-open) {' +
+      '    display: none !important;' +
+      '    visibility: hidden !important;' +
+      '    pointer-events: none !important;' +
+      '  }' +
       '}' +
-      '.dropnav.is-open {' +
+      '#dropnav.hiraly-dropnav-open {' +
       '  display: block !important;' +
-      '  position: absolute !important;' +
+      '  position: fixed !important;' +
       '  left: 0 !important;' +
       '  right: 0 !important;' +
-      '  top: 100% !important;' +
+      '  bottom: auto !important;' +
       '  width: 100% !important;' +
-      '  z-index: 9001 !important;' +
+      '  height: auto !important;' +
+      '  z-index: 19999 !important;' +
       '  visibility: visible !important;' +
       '  opacity: 1 !important;' +
       '  pointer-events: auto !important;' +
       '  clip-path: none !important;' +
       '  -webkit-clip-path: none !important;' +
-      '  transform: translate3d(0, 0, 0) !important;' +
-      '  -webkit-transform: translate3d(0, 0, 0) !important;' +
+      '  -webkit-mask-image: none !important;' +
+      '  mask-image: none !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  filter: none !important;' +
       '  background: #0a0714 !important;' +
+      '  border-top: 1px solid #2b2048 !important;' +
       '  border-bottom: 1px solid #2b2048 !important;' +
       '  box-shadow: none !important;' +
-      '  max-height: calc(100vh - 64px) !important;' +
-      '  max-height: calc(100dvh - 64px) !important;' +
+      '  transition: none !important;' +
+      '  animation: none !important;' +
       '  overflow-y: auto !important;' +
+      '  overflow-x: hidden !important;' +
       '  -webkit-overflow-scrolling: touch !important;' +
       '}' +
-      '.dropnav.is-open ul { display: block !important; list-style: none !important; margin: 0 !important; padding: 0 !important; visibility: visible !important; opacity: 1 !important; }' +
-      '.dropnav.is-open li { display: block !important; border-bottom: 1px solid #2b2048 !important; visibility: visible !important; opacity: 1 !important; }' +
-      '.dropnav.is-open li:last-child { border-bottom: none !important; }' +
-      '.dropnav.is-open a { display: block !important; padding: 13px 18px !important; font-size: 15px !important; font-weight: 700 !important; color: #fff !important; visibility: visible !important; opacity: 1 !important; }' +
-      '.dropnav.is-open .current-menu-item > a { color: #c084fc !important; background: rgba(139, 41, 251, 0.14) !important; }' +
+      '#dropnav.hiraly-dropnav-open ul { display: block !important; list-style: none !important; margin: 0 !important; padding: 0 !important; visibility: visible !important; opacity: 1 !important; height: auto !important; }' +
+      '#dropnav.hiraly-dropnav-open li { display: block !important; border-bottom: 1px solid #2b2048 !important; visibility: visible !important; opacity: 1 !important; margin: 0 !important; padding: 0 !important; }' +
+      '#dropnav.hiraly-dropnav-open li:last-child { border-bottom: none !important; }' +
+      '#dropnav.hiraly-dropnav-open a { display: block !important; padding: 13px 18px !important; font-size: 15px !important; font-weight: 700 !important; line-height: 1.35 !important; color: #ffffff !important; text-decoration: none !important; visibility: visible !important; opacity: 1 !important; }' +
+      '#dropnav.hiraly-dropnav-open .current-menu-item > a { color: #c084fc !important; background: rgba(139, 41, 251, 0.14) !important; }' +
 
-      /* Server/country popup (.sp): dedicated isolated top layer with solid card surface */
+      /* Server/country popup (.sp & .sp__box from main.js/main.css): single scroll container, zero flex/transform/clip */
       '.sp {' +
       '  position: fixed !important;' +
       '  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
-      '  inset: 0 !important;' +
-      '  z-index: 2147483000 !important;' +
-      '  display: flex !important;' +
-      '  align-items: center !important;' +
-      '  justify-content: center !important;' +
-      '  padding: 12px !important;' +
-      '  background: rgba(2, 8, 18, 0.88) !important;' +
+      '  width: 100% !important;' +
+      '  height: 100% !important;' +
+      '  z-index: 30000 !important;' +
+      '  display: block !important;' +
+      '  margin: 0 !important;' +
+      '  padding: 20px 12px 48px !important;' +
+      '  box-sizing: border-box !important;' +
+      '  background: rgba(2, 8, 18, 0.90) !important;' +
       '  -webkit-backdrop-filter: none !important;' +
       '  backdrop-filter: none !important;' +
-      '  isolation: isolate !important;' +
-      '  transform: translate3d(0, 0, 0) !important;' +
-      '  -webkit-transform: translate3d(0, 0, 0) !important;' +
-      '  -webkit-backface-visibility: hidden !important;' +
-      '  backface-visibility: hidden !important;' +
+      '  filter: none !important;' +
+      '  isolation: auto !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
       '  overflow-y: auto !important;' +
+      '  overflow-x: hidden !important;' +
+      '  -webkit-overflow-scrolling: touch !important;' +
+      '  opacity: 1 !important;' +
+      '  visibility: visible !important;' +
       '  transition: none !important;' +
+      '  animation: none !important;' +
       '}' +
-      '.sp.is-on { opacity: 1 !important; visibility: visible !important; }' +
       '.sp__box {' +
       '  position: relative !important;' +
-      '  z-index: 2147483001 !important;' +
-      '  flex: 0 1 auto !important;' +
+      '  z-index: 30001 !important;' +
+      '  display: block !important;' +
       '  width: 100% !important;' +
-      '  min-height: 0 !important;' +
       '  max-width: 560px !important;' +
-      '  max-height: 82vh !important;' +
-      '  max-height: 82dvh !important;' +
-      '  overflow-y: auto !important;' +
+      '  height: auto !important;' +
+      '  min-height: 0 !important;' +
+      '  max-height: none !important;' +
+      '  margin: 6vh auto 32px auto !important;' +
+      '  padding: 14px !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow: visible !important;' +
       '  background: #102030 !important;' +
       '  border: 1px solid #3a2d63 !important;' +
       '  border-radius: 20px !important;' +
-      '  padding: 14px !important;' +
       '  box-shadow: none !important;' +
       '  opacity: 1 !important;' +
       '  visibility: visible !important;' +
-      '  transform: translate3d(0, 0, 0) !important;' +
-      '  -webkit-transform: translate3d(0, 0, 0) !important;' +
-      '  -webkit-backface-visibility: hidden !important;' +
-      '  backface-visibility: hidden !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  filter: none !important;' +
       '  transition: none !important;' +
+      '  animation: none !important;' +
       '}' +
-      '.sp__grid { overflow: visible !important; opacity: 1 !important; visibility: visible !important; }' +
+      '@media (min-width: 900px) { .sp__box { max-width: 760px !important; padding: 20px !important; margin: 8vh auto 40px auto !important; } }' +
+      '.sp__hd, .sp__t, .sp__grid {' +
+      '  position: static !important;' +
+      '  height: auto !important;' +
+      '  max-height: none !important;' +
+      '  opacity: 1 !important;' +
+      '  visibility: visible !important;' +
+      '  overflow: visible !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '}' +
+      '.sp__grid .pcard { opacity: 1 !important; visibility: visible !important; transform: none !important; }' +
 
-      /* Login popup (.lgn) & account bottom sheet (.sheet): clean isolated layers, no blur */
-      '.lgn-bg {' +
-      '  z-index: 2147482000 !important;' +
+      /* Visitor login popup (#lgn inside #lgn-bg) & account bottom sheet (#acc-sheet inside .sheet-bg):
+         exact same single-scroll-container pattern as .sp/.sp__box so height:auto never clips */
+      '#lgn-bg, .lgn-bg, .sheet-bg {' +
+      '  position: fixed !important;' +
+      '  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
+      '  width: 100% !important; height: 100% !important;' +
+      '  margin: 0 !important;' +
+      '  padding: 20px 14px 48px !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow-y: auto !important;' +
+      '  overflow-x: hidden !important;' +
+      '  -webkit-overflow-scrolling: touch !important;' +
+      '  z-index: 20000 !important;' +
       '  -webkit-backdrop-filter: none !important;' +
       '  backdrop-filter: none !important;' +
-      '  background: rgba(2, 6, 16, 0.86) !important;' +
-      '  transform: translate3d(0, 0, 0) !important;' +
+      '  filter: none !important;' +
+      '  isolation: auto !important;' +
+      '  background: rgba(2, 6, 16, 0.90) !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
       '  transition: none !important;' +
+      '  animation: none !important;' +
       '}' +
-      '.lgn {' +
-      '  z-index: 2147482001 !important;' +
-      '  max-height: calc(100vh - 28px) !important;' +
-      '  max-height: calc(100dvh - 28px) !important;' +
-      '  overflow-y: auto !important;' +
-      '  background: #18191d !important;' +
-      '  box-shadow: none !important;' +
-      '  transition: none !important;' +
+      '.sheet-bg { padding: 48px 0 0 !important; }' +
+      '#lgn[hidden], #lgn-bg[hidden], #lgn-bg:not(.is-open), #lgn:not(.is-open),' +
+      '.sheet[hidden], .sheet-bg[hidden], .sheet-bg:not(.is-open), .sheet:not(.is-open) {' +
+      '  display: none !important;' +
+      '  visibility: hidden !important;' +
       '}' +
-      '.lgn.is-open {' +
+      '#lgn-bg:not([hidden]).is-open, .sheet-bg:not([hidden]).is-open {' +
+      '  display: block !important;' +
       '  opacity: 1 !important;' +
       '  visibility: visible !important;' +
-      '  transform: translate3d(-50%, -50%, 0) !important;' +
-      '  -webkit-transform: translate3d(-50%, -50%, 0) !important;' +
       '}' +
-      '.sheet-bg {' +
-      '  z-index: 2147482000 !important;' +
-      '  -webkit-backdrop-filter: none !important;' +
-      '  backdrop-filter: none !important;' +
-      '  background: rgba(2, 8, 14, 0.86) !important;' +
-      '  transform: translate3d(0, 0, 0) !important;' +
+      '#lgn, .lgn {' +
+      '  position: relative !important;' +
+      '  left: auto !important;' +
+      '  right: auto !important;' +
+      '  top: auto !important;' +
+      '  bottom: auto !important;' +
+      '  display: block !important;' +
+      '  width: 100% !important;' +
+      '  max-width: 440px !important;' +
+      '  height: auto !important;' +
+      '  min-height: 0 !important;' +
+      '  max-height: none !important;' +
+      '  margin: 6vh auto 32px auto !important;' +
+      '  padding: 34px 24px 22px !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow: visible !important;' +
+      '  z-index: 20001 !important;' +
+      '  background: #18191d !important;' +
+      '  border: 1px solid #34353b !important;' +
+      '  border-radius: 24px !important;' +
+      '  box-shadow: none !important;' +
+      '  filter: none !important;' +
+      '  isolation: auto !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
       '  transition: none !important;' +
+      '  animation: none !important;' +
+      '}' +
+      '@media (min-width: 900px) { #lgn, .lgn { max-width: 460px !important; padding: 44px 38px 30px !important; margin: 10vh auto 40px auto !important; } }' +
+      '#lgn:not([hidden]).is-open, .lgn:not([hidden]).is-open {' +
+      '  display: block !important;' +
+      '  opacity: 1 !important;' +
+      '  visibility: visible !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
       '}' +
       '.sheet {' +
-      '  z-index: 2147482001 !important;' +
+      '  position: relative !important;' +
+      '  left: auto !important;' +
+      '  right: auto !important;' +
+      '  bottom: auto !important;' +
+      '  top: auto !important;' +
+      '  display: block !important;' +
+      '  width: 100% !important;' +
+      '  max-width: 560px !important;' +
+      '  height: auto !important;' +
+      '  min-height: 0 !important;' +
+      '  max-height: none !important;' +
+      '  margin: 12vh auto 0 auto !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow: visible !important;' +
+      '  z-index: 20001 !important;' +
       '  box-shadow: none !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
       '  transition: none !important;' +
+      '  animation: none !important;' +
       '}' +
-      '.sheet.is-open {' +
+      '.sheet:not([hidden]).is-open {' +
+      '  display: block !important;' +
       '  opacity: 1 !important;' +
       '  visibility: visible !important;' +
-      '  transform: translate3d(-50%, 0, 0) !important;' +
-      '  -webkit-transform: translate3d(-50%, 0, 0) !important;' +
-      '}';
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '}' +
+
+      /* 2FA setup dialog (.dlg-bg / .dlg from account-pages.css) */
+      '.dlg-bg {' +
+      '  display: block !important;' +
+      '  position: fixed !important;' +
+      '  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
+      '  width: 100% !important; height: 100% !important;' +
+      '  padding: 20px 14px 48px !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow-y: auto !important;' +
+      '  overflow-x: hidden !important;' +
+      '  -webkit-overflow-scrolling: touch !important;' +
+      '  z-index: 40000 !important;' +
+      '  -webkit-backdrop-filter: none !important;' +
+      '  backdrop-filter: none !important;' +
+      '  background: rgba(2, 8, 14, 0.88) !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  animation: none !important;' +
+      '}' +
+      '.dlg-bg[hidden] { display: none !important; }' +
+      '.dlg {' +
+      '  position: relative !important;' +
+      '  display: block !important;' +
+      '  width: 100% !important;' +
+      '  max-width: 440px !important;' +
+      '  height: auto !important;' +
+      '  max-height: none !important;' +
+      '  margin: 8vh auto 32px auto !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow: visible !important;' +
+      '  z-index: 40001 !important;' +
+      '  box-shadow: none !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  animation: none !important;' +
+      '}' +
+
+      /* Confirm/success popup (.tp-dlg-bg / .tp-dlg from polish.css) & toasts */
+      '.tp-dlg-bg {' +
+      '  position: fixed !important;' +
+      '  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
+      '  width: 100% !important; height: 100% !important;' +
+      '  z-index: 100000 !important;' +
+      '  -webkit-backdrop-filter: none !important;' +
+      '  backdrop-filter: none !important;' +
+      '  background: rgba(2, 10, 15, 0.88) !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  transition: none !important;' +
+      '  animation: none !important;' +
+      '}' +
+      '.tp-dlg {' +
+      '  position: fixed !important;' +
+      '  left: 18px !important;' +
+      '  right: 18px !important;' +
+      '  top: 22vh !important;' +
+      '  bottom: auto !important;' +
+      '  width: auto !important;' +
+      '  max-width: 340px !important;' +
+      '  height: auto !important;' +
+      '  max-height: none !important;' +
+      '  margin: 0 auto !important;' +
+      '  box-sizing: border-box !important;' +
+      '  overflow: visible !important;' +
+      '  z-index: 100001 !important;' +
+      '  box-shadow: none !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '  transition: none !important;' +
+      '  animation: none !important;' +
+      '}' +
+      '@media (min-width: 900px) { .tp-dlg { max-width: 420px !important; } }' +
+      '.tp-dlg.is-open {' +
+      '  display: block !important;' +
+      '  opacity: 1 !important;' +
+      '  visibility: visible !important;' +
+      '  transform: none !important;' +
+      '  -webkit-transform: none !important;' +
+      '}' +
+      '.tp-toasts { z-index: 100010 !important; }';
     (document.head || document.documentElement).appendChild(style);
   }
+
+  /* Guarantee #dropnav opens cleanly on mobile: portal directly under document.body as position:fixed pinned to header bottom (no scrim, mirrors working .sp popup) */
+  if (!window.__hiralyMenuInit) {
+    window.__hiralyMenuInit = true;
+    var navPlaceholder = null;
+    var movedNav = null;
+
+    function restoreNav(nav) {
+      if (!nav) return;
+      nav.classList.remove('hiraly-dropnav-open');
+      nav.style.removeProperty('position');
+      nav.style.removeProperty('top');
+      nav.style.removeProperty('left');
+      nav.style.removeProperty('right');
+      nav.style.removeProperty('bottom');
+      nav.style.removeProperty('width');
+      nav.style.removeProperty('height');
+      nav.style.removeProperty('max-height');
+      nav.style.removeProperty('display');
+      nav.style.removeProperty('visibility');
+      nav.style.removeProperty('opacity');
+      nav.style.removeProperty('pointer-events');
+      nav.style.removeProperty('overflow-y');
+      nav.style.removeProperty('overflow-x');
+      nav.style.removeProperty('clip-path');
+      nav.style.removeProperty('-webkit-clip-path');
+      nav.style.removeProperty('mask-image');
+      nav.style.removeProperty('-webkit-mask-image');
+      nav.style.removeProperty('transform');
+      nav.style.removeProperty('-webkit-transform');
+      nav.style.removeProperty('background');
+      nav.style.removeProperty('border-top');
+      nav.style.removeProperty('border-bottom');
+      nav.style.removeProperty('margin');
+      nav.style.removeProperty('padding');
+      nav.style.removeProperty('z-index');
+      if (navPlaceholder && navPlaceholder.parentNode && nav.parentNode === document.body) {
+        navPlaceholder.parentNode.insertBefore(nav, navPlaceholder);
+        navPlaceholder.parentNode.removeChild(navPlaceholder);
+        navPlaceholder = null;
+      }
+      movedNav = null;
+    }
+
+    function positionNav(nav) {
+      var hdr = document.querySelector('.site-header');
+      var topPx = hdr ? Math.max(0, Math.round(hdr.getBoundingClientRect().bottom)) : 60;
+      var vh = window.innerHeight || document.documentElement.clientHeight || 640;
+      var maxH = Math.max(160, vh - topPx - 12);
+      nav.style.setProperty('top', topPx + 'px', 'important');
+      nav.style.setProperty('max-height', maxH + 'px', 'important');
+    }
+
+    function syncDropnav() {
+      var btn = document.querySelector('.js-menu');
+      var nav = document.getElementById('dropnav') || movedNav || document.querySelector('.dropnav');
+      if (!btn || !nav) return;
+
+      var isOpen = btn.classList.contains('is-open') ||
+        nav.classList.contains('is-open') ||
+        btn.getAttribute('aria-expanded') === 'true';
+
+      var btnVisible = false;
+      try {
+        btnVisible = window.getComputedStyle(btn).display !== 'none';
+      } catch (_) {
+        btnVisible = (window.innerWidth || 0) < 900;
+      }
+
+      if (isOpen && btnVisible) {
+        nav.removeAttribute('hidden');
+        nav.classList.add('is-open');
+        nav.classList.add('hiraly-dropnav-open');
+        if (nav.parentNode && nav.parentNode !== document.body && document.body) {
+          navPlaceholder = document.createComment('hiraly-dropnav-slot');
+          nav.parentNode.insertBefore(navPlaceholder, nav);
+          document.body.appendChild(nav);
+          movedNav = nav;
+        }
+        nav.style.setProperty('position', 'fixed', 'important');
+        nav.style.setProperty('left', '0', 'important');
+        nav.style.setProperty('right', '0', 'important');
+        nav.style.setProperty('bottom', 'auto', 'important');
+        nav.style.setProperty('width', '100%', 'important');
+        nav.style.setProperty('height', 'auto', 'important');
+        nav.style.setProperty('display', 'block', 'important');
+        nav.style.setProperty('visibility', 'visible', 'important');
+        nav.style.setProperty('opacity', '1', 'important');
+        nav.style.setProperty('pointer-events', 'auto', 'important');
+        nav.style.setProperty('overflow-y', 'auto', 'important');
+        nav.style.setProperty('overflow-x', 'hidden', 'important');
+        nav.style.setProperty('clip-path', 'none', 'important');
+        nav.style.setProperty('-webkit-clip-path', 'none', 'important');
+        nav.style.setProperty('mask-image', 'none', 'important');
+        nav.style.setProperty('-webkit-mask-image', 'none', 'important');
+        nav.style.setProperty('transform', 'none', 'important');
+        nav.style.setProperty('-webkit-transform', 'none', 'important');
+        nav.style.setProperty('background', '#0a0714', 'important');
+        nav.style.setProperty('border-top', '1px solid #2b2048', 'important');
+        nav.style.setProperty('border-bottom', '1px solid #2b2048', 'important');
+        nav.style.setProperty('margin', '0', 'important');
+        nav.style.setProperty('padding', '0', 'important');
+        nav.style.setProperty('z-index', '19999', 'important');
+        positionNav(nav);
+      } else {
+        restoreNav(nav);
+      }
+    }
+
+    document.addEventListener('click', function(e) {
+      var target = e.target;
+      var btn = target && target.closest ? target.closest('.js-menu') : null;
+      if (btn) {
+        setTimeout(syncDropnav, 0);
+        setTimeout(syncDropnav, 60);
+        return;
+      }
+      var curBtn = document.querySelector('.js-menu');
+      var curNav = document.getElementById('dropnav') || movedNav || document.querySelector('.dropnav');
+      if (curBtn && curNav && curNav.classList.contains('hiraly-dropnav-open')) {
+        if (!curNav.contains(target)) {
+          curBtn.classList.remove('is-open');
+          curBtn.setAttribute('aria-expanded', 'false');
+          curNav.classList.remove('is-open');
+          restoreNav(curNav);
+        }
+      }
+    }, false);
+
+    window.addEventListener('scroll', function() {
+      var nav = movedNav || document.getElementById('dropnav');
+      if (nav && nav.classList.contains('hiraly-dropnav-open')) {
+        positionNav(nav);
+      }
+    }, { passive: true });
+
+    window.addEventListener('resize', syncDropnav, { passive: true });
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        setTimeout(syncDropnav, 0);
+      }
+    });
+  }
+
+  /* Portal theme modals directly to document.body and nest #lgn inside #lgn-bg / #acc-sheet inside .sheet-bg
+     (matching the exact .sp / .sp__box structure that renders without clipping) */
+  try {
+    if (document.body) {
+      var lgnBg = document.getElementById('lgn-bg');
+      var lgnBox = document.getElementById('lgn');
+      if (lgnBg && lgnBg.parentNode !== document.body) {
+        document.body.appendChild(lgnBg);
+      }
+      if (lgnBg && lgnBox && lgnBox.parentNode !== lgnBg) {
+        lgnBg.appendChild(lgnBox);
+        if (!lgnBox.__hiralyStopBound) {
+          lgnBox.__hiralyStopBound = true;
+          lgnBox.addEventListener('click', function(e) { e.stopPropagation(); }, false);
+        }
+      }
+
+      var shBg = document.querySelector('.sheet-bg');
+      var shBox = document.getElementById('acc-sheet');
+      if (shBg && shBg.parentNode !== document.body) {
+        document.body.appendChild(shBg);
+      }
+      if (shBg && shBox && shBox.parentNode !== shBg) {
+        shBg.appendChild(shBox);
+        if (!shBox.__hiralyStopBound) {
+          shBox.__hiralyStopBound = true;
+          shBox.addEventListener('click', function(e) { e.stopPropagation(); }, false);
+        }
+      }
+
+      var tvDlg = document.getElementById('tv-dlg');
+      if (tvDlg && tvDlg.parentNode && tvDlg.parentNode !== document.body) {
+        document.body.appendChild(tvDlg);
+      }
+    }
+  } catch (_) {}
 })();
 """
 
@@ -333,6 +704,9 @@ fun configureStoreWebView(
     onFileChooserRequested: (ValueCallback<Array<Uri>>, Array<String>) -> Unit,
 ) {
     webView.setBackgroundColor(HIRALY_OBSIDIAN_INT)
+    // Unified single-pass software rendering avoids Android WebView GPU compositor slicing on fixed overlays inside Compose AndroidView.
+    // The topup-store theme uses no <video>, <canvas>, or WebGL.
+    webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
     webView.isVerticalScrollBarEnabled = false
     webView.isHorizontalScrollBarEnabled = false
     webView.overScrollMode = View.OVER_SCROLL_NEVER
